@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="浮光語 — 結合互動式漂浮光球與自訂提示詞範本的 Gemini AI 繁體中文對話網站。使用您自己的 Gemini API 金鑰，在瀏覽器端安全直連對話。">
+  <meta name="theme-color" content="#0c0f13">
+  <title>浮光語 — 互動光球 Gemini 對話</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@300;400;500;600&family=Noto+Serif+TC:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='50%25' cy='45%25' r='50%25'%3E%3Cstop offset='0%25' stop-color='%23fff6df'/%3E%3Cstop offset='42%25' stop-color='%23ffcf7d'/%3E%3Cstop offset='78%25' stop-color='%23d97c38' stop-opacity='0.55'/%3E%3Cstop offset='100%25' stop-color='%230c0f13' stop-opacity='0'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230c0f13'/%3E%3Ccircle cx='32' cy='32' r='26' fill='url(%23g)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="ambient-backdrop" aria-hidden="true">
+    <canvas id="orb-canvas"></canvas>
+  </div>
+
+  <div class="app-shell" id="app-shell">
+    <!-- 頂部極簡導覽列 -->
+    <header class="topbar">
+      <div class="brand-group">
+        <span class="brand-dot" id="brand-dot" aria-hidden="true"></span>
+        <h1 class="brand-title">浮光語</h1>
+        <span class="status-text" id="orb-status-label" aria-live="polite">待機中</span>
+      </div>
+
+      <nav class="topbar-actions" aria-label="主要操作">
+        <button type="button" class="pill-btn" id="quick-template-btn" title="切換或編輯對話提示詞範本">
+          <span class="icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          </span>
+          <span id="active-template-name">溫柔光球夥伴</span>
+        </button>
+
+        <button type="button" class="pill-btn icon-only" id="api-status-btn" title="設定 Gemini API 金鑰與模型" aria-label="設定 Gemini API 金鑰與模型">
+          <span class="key-indicator" id="key-indicator" aria-hidden="true"></span>
+          <span class="icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+          </span>
+        </button>
+
+        <button type="button" class="pill-btn icon-only" id="toggle-chat-btn" title="收合或展開對話視窗" aria-label="收合或展開對話視窗" aria-expanded="true">
+          <span class="icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          </span>
+        </button>
+      </nav>
+    </header>
+
+    <!-- 主體區域：左側光球舞台 + 右側對話視窗 -->
+    <main class="workspace">
+      <section class="orb-stage" id="orb-stage" aria-label="互動漂浮光球">
+        <button type="button" class="orb-hitbox" id="orb-hitbox" aria-label="輕觸光球互動">
+          <span class="sr-only">輕觸光球以產生光暈漣漪並獲得招呼訊息</span>
+        </button>
+        <div class="orb-caption" id="orb-caption">
+          <p class="orb-whisper" id="orb-whisper" aria-live="polite">輕觸光球，或在右側開始對話</p>
+          <p class="orb-model-tag" id="orb-model-tag">尚未連接 Gemini API</p>
+        </div>
+      </section>
+
+      <aside class="chat-panel" id="chat-panel" aria-label="Gemini 對話視窗">
+        <div class="chat-header">
+          <div class="chat-header-meta">
+            <label for="inline-template-select" class="sr-only">選擇提示詞範本</label>
+            <select id="inline-template-select" class="inline-select" title="快速切換提示詞範本"></select>
+            <button type="button" class="ghost-btn small" id="edit-current-template-btn" title="編輯目前的提示詞範本">
+              編輯範本
+            </button>
+          </div>
+          <div class="chat-header-actions">
+            <button type="button" class="ghost-btn icon-btn" id="export-chat-btn" title="匯出對話紀錄" aria-label="匯出對話紀錄">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            </button>
+            <button type="button" class="ghost-btn icon-btn" id="clear-chat-btn" title="清除對話紀錄" aria-label="清除對話紀錄">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-relevant="additions text">
+          <!-- 歡迎畫面或訊息動態渲染於此 -->
+        </div>
+
+        <div class="api-banner" id="api-banner" hidden>
+          <span class="api-banner-text">尚未設定 Gemini API 金鑰，設定後即可與光球即時對話。</span>
+          <button type="button" class="text-action-btn" id="banner-open-api-btn">立即設定</button>
+        </div>
+
+        <form class="chat-composer" id="chat-form">
+          <div class="composer-box">
+            <label for="chat-input" class="sr-only">輸入訊息</label>
+            <textarea
+              id="chat-input"
+              rows="1"
+              placeholder="輸入你想對光球說的話…"
+              autocomplete="off"
+              maxlength="16000"
+            ></textarea>
+            <div class="composer-actions">
+              <button type="button" class="stop-btn" id="stop-btn" hidden title="停止產生回應">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                <span>停止</span>
+              </button>
+              <button type="submit" class="send-btn" id="send-btn" title="傳送訊息" aria-label="傳送訊息">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="composer-hint">
+            <span id="wrapper-hint">目前套用範本：溫柔光球夥伴</span>
+            <span class="hint-sep" aria-hidden="true">·</span>
+            <span>金鑰僅存於本機瀏覽器</span>
+          </div>
+        </form>
+      </aside>
+    </main>
+  </div>
+
+  <!-- 設定與提示詞範本抽屜 -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="settings-drawer" id="settings-drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" hidden>
+    <div class="drawer-header">
+      <h2 id="drawer-title" class="drawer-title">設定與範本</h2>
+      <button type="button" class="ghost-btn icon-btn" id="close-drawer-btn" aria-label="關閉設定面板">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-tabs" role="tablist" aria-label="設定分頁">
+      <button type="button" class="tab-btn active" role="tab" id="tab-templates" aria-selected="true" aria-controls="panel-templates">
+        提示詞範本
+      </button>
+      <button type="button" class="tab-btn" role="tab" id="tab-api" aria-selected="false" aria-controls="panel-api">
+        API 與模型
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- 分頁 1：提示詞範本管理與編輯 -->
+      <section class="tab-panel" id="panel-templates" role="tabpanel" aria-labelledby="tab-templates">
+        <div class="section-row">
+          <span class="field-label">已儲存的範本</span>
+          <div class="inline-btn-group">
+            <button type="button" class="ghost-btn small" id="new-template-btn">＋ 新增</button>
+            <button type="button" class="ghost-btn small" id="duplicate-template-btn">複製</button>
+            <button type="button" class="ghost-btn small" id="export-templates-btn">匯出</button>
+            <button type="button" class="ghost-btn small" id="import-templates-btn">匯入</button>
+            <input type="file" id="import-templates-file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+
+        <div class="template-list" id="template-list" role="listbox" aria-label="提示詞範本清單"></div>
+
+        <div class="divider"></div>
+
+        <form id="template-editor-form" class="editor-form">
+          <div class="field-group">
+            <label for="tpl-name-input" class="field-label">範本名稱</label>
+            <input type="text" id="tpl-name-input" class="text-input" maxlength="40" placeholder="例如：溫柔光球夥伴" required>
+          </div>
+
+          <div class="field-group">
+            <label for="tpl-desc-input" class="field-label">簡短說明</label>
+            <input type="text" id="tpl-desc-input" class="text-input" maxlength="80" placeholder="說明這個範本的語氣與用途">
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">光球色系</span>
+            <div class="mood-picker" id="mood-picker" role="radiogroup" aria-label="光球色系"></div>
+          </div>
+
+          <div class="field-group">
+            <label for="tpl-system-input" class="field-label">
+              系統指令（System Instruction）
+              <span class="label-hint">定義光球的角色、語氣與回答原則</span>
+            </label>
+            <textarea id="tpl-system-input" class="code-textarea" rows="5" placeholder="例如：你是一顆溫柔聰明的漂浮光球，請以繁體中文回答……"></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="tpl-wrapper-input" class="field-label">
+              使用者訊息範本（User Prompt Template）
+              <span class="label-hint">使用 <code>{{message}}</code> 代表使用者輸入的內容</span>
+            </label>
+            <textarea id="tpl-wrapper-input" class="code-textarea" rows="3" placeholder="{{message}}"></textarea>
+            <div class="template-preview" id="template-preview">
+              <span class="preview-label">套用預覽</span>
+              <p class="preview-text" id="template-preview-text"></p>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="slider-header">
+              <label for="tpl-temp-input" class="field-label">創意溫度（Temperature）</label>
+              <span class="slider-value" id="tpl-temp-value">0.8</span>
+            </div>
+            <input type="range" id="tpl-temp-input" class="range-input" min="0" max="2" step="0.1" value="0.8">
+            <div class="slider-scale">
+              <span>穩定精確 (0.0)</span>
+              <span>均衡 (1.0)</span>
+              <span>富想像力 (2.0)</span>
+            </div>
+          </div>
+
+          <div class="editor-actions">
+            <button type="submit" class="primary-btn" id="save-template-btn">儲存並套用範本</button>
+            <button type="button" class="danger-ghost-btn" id="delete-template-btn">刪除範本</button>
+          </div>
+          <div class="editor-footer-links">
+            <button type="button" class="link-btn" id="reset-templates-btn">重設為預設範本</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 分頁 2：Gemini API 金鑰與模型 -->
+      <section class="tab-panel" id="panel-api" role="tabpanel" aria-labelledby="tab-api" hidden>
+        <div class="info-note">
+          <p>本網站為純前端應用，您的 API 金鑰不會傳送至任何第三方伺服器，只會直接向 Google Gemini API 發送請求。</p>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="link-btn">
+            前往 Google AI Studio 取得 API 金鑰 ↗
+          </a>
+        </div>
+
+        <form id="api-settings-form" class="editor-form">
+          <div class="field-group">
+            <label for="api-key-input" class="field-label">Gemini API 金鑰</label>
+            <div class="password-wrap">
+              <input type="password" id="api-key-input" class="text-input mono" placeholder="貼上您的 Gemini API 金鑰…" autocomplete="off" spellcheck="false">
+              <button type="button" class="toggle-vis-btn" id="toggle-key-vis-btn" aria-label="顯示或隱藏 API 金鑰">顯示</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="key-storage-select" class="field-label">金鑰儲存方式</label>
+            <select id="key-storage-select" class="text-input">
+              <option value="local">記住於此瀏覽器（localStorage）</option>
+              <option value="session">僅在本次分頁有效（sessionStorage）</option>
+              <option value="memory">不儲存，關閉網頁即清除</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="model-select" class="field-label">Gemini 模型</label>
+            <select id="model-select" class="text-input mono">
+              <option value="gemini-helium">gemini-helium（預設・快速均衡）</option>
+              <option value="gemini-4-neon">gemini-4-neon（高速進階）</option>
+              <option value="gemini-4-carbon">gemini-4-carbon（深度推理）</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash（穩定版）</option>
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite（輕量極速）</option>
+              <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite（相容備援）</option>
+              <option value="__custom__">自訂模型名稱…</option>
+            </select>
+          </div>
+
+          <div class="field-group" id="custom-model-group" hidden>
+            <label for="custom-model-input" class="field-label">自訂模型代碼</label>
+            <input type="text" id="custom-model-input" class="text-input mono" placeholder="例如：gemini-helium" spellcheck="false">
+          </div>
+
+          <div class="field-group toggle-row">
+            <div>
+              <span class="field-label">串流回覆</span>
+              <span class="label-hint">即時逐字顯示並同步脈動光球</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="stream-toggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div class="field-group toggle-row">
+            <div>
+              <span class="field-label">攜帶上下文紀錄</span>
+              <span class="label-hint">關閉時每次僅送出目前問題</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="history-toggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div class="field-group toggle-row">
+            <div>
+              <span class="field-label">保留歷史訊息套用範本</span>
+              <span class="label-hint">切換範本後以新指令接續對話</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="save-history-toggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div class="editor-actions">
+            <button type="submit" class="primary-btn" id="save-api-btn">儲存設定</button>
+            <button type="button" class="ghost-btn" id="test-api-btn">測試連線並載入模型</button>
+          </div>
+
+          <div class="api-test-status" id="api-test-status" role="status" aria-live="polite" hidden></div>
+
+          <div class="editor-footer-links">
+            <button type="button" class="danger-link-btn" id="clear-api-key-btn">清除已儲存的 API 金鑰</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </aside>
+
+  <!-- 輕量提示訊息 -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
